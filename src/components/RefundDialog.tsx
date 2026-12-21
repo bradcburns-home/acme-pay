@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { formatMoney, parseMajorToMinor } from "../domain/money";
+import { formatMoney, getCurrencyExponent, parseMajorToMinor } from "../domain/money";
 import { Payment, RefundReason } from "../domain/types";
 import { Toast } from "./Toast";
 
@@ -21,10 +21,11 @@ export const RefundDialog: React.FC<RefundDialogProps> = ({
   onIssueRefund,
 }) => {
   const remainingMinor = payment.amountMinor - payment.refundedMinor;
+  const exp = getCurrencyExponent(payment.currency);
   const defaultInput =
-    payment.currency === "JPY"
+    exp === 0
       ? String(remainingMinor)
-      : (remainingMinor / 100).toFixed(2).replace(/\.00$/, "");
+      : (remainingMinor / 10 ** exp).toFixed(exp).replace(/\.00$/, "");
 
   const [amountInput, setAmountInput] = useState(defaultInput);
   const [reason, setReason] = useState<RefundReason>("requested_by_customer");
@@ -41,6 +42,12 @@ export const RefundDialog: React.FC<RefundDialogProps> = ({
     setAmountInput(defaultInput);
     setError(null);
   }, [defaultInput, open]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(null), 4000);
+    return () => clearTimeout(timer);
+  }, [toast]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -63,8 +70,6 @@ export const RefundDialog: React.FC<RefundDialogProps> = ({
     }
 
     setSubmitting(true);
-    // BUG (Issue #2 — UI Toast): Closes dialog immediately so <Toast /> inside {open && ...}
-    // unmounts before the 600ms settlement promise resolves and calls setToast(...)!
     onClose();
     await new Promise((resolve) => setTimeout(resolve, 600));
     await onIssueRefund({ amountMinor, reason, idempotencyKey });
@@ -134,11 +139,11 @@ export const RefundDialog: React.FC<RefundDialogProps> = ({
                 {submitting ? "Refunding…" : "↩ Refund"}
               </button>
             </div>
-
-            <Toast message={toast} onDismiss={() => setToast(null)} />
           </form>
         </div>
       )}
+      {/* Lifted outside {open && ...} gate so toast survives dialog close + 4s auto-dismiss */}
+      <Toast message={toast} onDismiss={() => setToast(null)} />
     </>
   );
 };

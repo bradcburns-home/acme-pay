@@ -35,6 +35,37 @@ export function computeHash(payload: string): string {
   return "sha256_sim_" + (h >>> 0).toString(16).padStart(8, "0");
 }
 
+function appendAuditEntry(
+  store: LedgerStore,
+  entry: Omit<AuditLogEntry, "id" | "prevHash" | "entryHash">
+): AuditLogEntry {
+  const prevHash =
+    store.auditLogs.length > 0
+      ? store.auditLogs[store.auditLogs.length - 1].entryHash
+      : "GENESIS";
+  const entryHash = computeHash(
+    [
+      prevHash,
+      entry.action,
+      entry.actorId,
+      entry.paymentId,
+      entry.refundAmountMinor,
+      entry.currency,
+      entry.reason,
+      entry.idempotencyKey,
+      entry.providerRefundId,
+    ].join("|")
+  );
+  const full: AuditLogEntry = {
+    ...entry,
+    id: `aud_${store.auditLogs.length + 1}`,
+    prevHash,
+    entryHash,
+  };
+  store.auditLogs.push(full);
+  return full;
+}
+
 export interface IssueRefundParams {
   paymentId: string;
   amountMinor: number;
@@ -45,10 +76,7 @@ export interface IssueRefundParams {
 }
 
 /**
- * Issue a full or partial refund from the merchant dashboard.
- *
- * BUG (Issue #2 — Compliance Audit): Writes a plain string to `legacyTextLogs`
- * instead of writing a structured, hash-chained `AuditLogEntry` in the same transaction.
+ * Issue a full or partial refund and atomically append a hash-chained compliance audit row.
  */
 export function issueRefund(store: LedgerStore, params: IssueRefundParams): RefundRecord {
   const existingByKey = store.refunds.find((r) => r.idempotencyKey === params.idempotencyKey);
@@ -89,18 +117,26 @@ export function issueRefund(store: LedgerStore, params: IssueRefundParams): Refu
     payment.refundedMinor >= payment.amountMinor ? "Refunded" : "Partially refunded";
 
   store.refunds.push(record);
-
-  // Legacy unstructured log flagged by Compliance (missing actor, reason, provider ID, and hash chain)
-  store.legacyTextLogs.push(`Refunded ${params.amountMinor} on ${payment.id}`);
+  appendAuditEntry(store, {
+    action: "refund.issued",
+    actorId: params.actor.userId,
+    actorEmail: params.actor.email,
+    approverId: params.actor.approverId,
+    paymentId: payment.id,
+    originalAmountMinor: payment.amountMinor,
+    refundAmountMinor: params.amountMinor,
+    currency: payment.currency,
+    reason: params.reason,
+    idempotencyKey: params.idempotencyKey,
+    providerRefundId,
+    timestamp,
+  });
 
   return record;
 }
 
 /**
- * Process incoming `refund.created` webhook from upstream payment rail.
- *
- * BUG (Issue #2 — Webhook Idempotency): Does not deduplicate on `(provider, eventId)`,
- * so duplicate webhook deliveries double-refund the merchant!
+ * Process incoming `refund.created` webhook with atomic `(provider, eventId)` idempotency.
  */
 export function handleRefundWebhook(
   store: LedgerStore,
@@ -112,6 +148,13 @@ export function handleRefundWebhook(
     throw new Error(`Unknown payment: ${event.data.paymentId}`);
   }
 
+  const dedupKey = `${event.provider}:${event.eventId}`;
+  if (store.processedWebhooks.has(dedupKey)) {
+    return { applied: false, payment };
+  }
+  store.processedWebhooks.add(dedupKey);
+
+  const timestamp = nowIso ?? new Date().toISOString();
   payment.refundedMinor += event.data.amountMinor;
   payment.status =
     payment.refundedMinor >= payment.amountMinor ? "Refunded" : "Partially refunded";
@@ -123,10 +166,24 @@ export function handleRefundWebhook(
     amountMinor: event.data.amountMinor,
     currency: event.data.currency,
     reason: event.data.reason,
-    idempotencyKey: `${event.provider}:${event.eventId}`,
+    idempotencyKey: dedupKey,
     actorId: `webhook:${event.provider}`,
     actorEmail: "webhooks@acmepay.internal",
-    createdAt: nowIso ?? new Date().toISOString(),
+    createdAt: timestamp,
+  });
+
+  appendAuditEntry(store, {
+    action: "refund.webhook_recorded",
+    actorId: `webhook:${event.provider}`,
+    actorEmail: "webhooks@acmepay.internal",
+    paymentId: payment.id,
+    originalAmountMinor: payment.amountMinor,
+    refundAmountMinor: event.data.amountMinor,
+    currency: event.data.currency,
+    reason: event.data.reason,
+    idempotencyKey: dedupKey,
+    providerRefundId: event.data.providerRefundId,
+    timestamp,
   });
 
   return { applied: true, payment };
