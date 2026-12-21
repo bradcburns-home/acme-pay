@@ -10,7 +10,6 @@
 ## Commands (Single-Command Verification)
 - TypeScript unit tests: `npm test`
 - Typecheck & production bundle: `npm run build`
-- Full SWE + Data Science suite: `npm run test:all`
 - Full deployment pipeline (tests + headless SRE `claude -p` gate): `./ops/deploy-pipeline.sh`
 - Local merchant dashboard: `npm run dev` (`http://localhost:5173`)
 

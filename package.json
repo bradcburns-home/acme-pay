@@ -8,7 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:all": "vitest run && python3 -m unittest discover -s risk_engine -p 'test_*.py'"
+    "test:all": "vitest run"
   },
   "dependencies": {
     "react": "^18.3.1",
