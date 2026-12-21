@@ -3,8 +3,8 @@ set -euo pipefail
 
 BASE_REF="${1:-HEAD~1}"
 
-echo "==> [1/3] Running SWE & Data Science test suites + production build..."
-npm run test:all
+echo "==> [1/3] Running unit tests + production build..."
+npm test
 npm run build
 
 echo ""

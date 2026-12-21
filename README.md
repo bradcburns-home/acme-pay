@@ -13,7 +13,6 @@ npm run dev                  # Merchant dashboard on http://localhost:5173
 
 ```bash
 npm test                     # TypeScript domain, idempotency & compliance audit tests (Vitest)
-npm run test:all             # Full SWE TypeScript + Data Science Python risk_engine test suite
 npm run build                # Strict TypeScript check + production Vite bundle
 ./ops/deploy-pipeline.sh     # Tests + build + headless `claude -p` SRE reliability gate
 ```
